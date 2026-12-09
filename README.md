@@ -3,36 +3,50 @@
 IFAS (Intelligent Footfall Analysis System) turns fixed-camera footage into
 measurements: who is in view (gender, age group), how long they stay, where they
 go, and which seats or tables are in use. It started as a product for retail
-stores. This repository is now organised as a **research project** around one
-question: *which of these measurements hold up on real CCTV, and why?*
+stores. This repository is organised as a **research project** around one
+question: *which of these measurements hold up on real CCTV, and why?* The
+answers are in the paper, **From Benchmark to CCTV: Measuring and Closing the
+Gap in Footfall Attribute Recognition** ([paper/ifas.pdf](paper/ifas.pdf)).
 
 Each measurement is treated as a claim to test against held-out data, with
-confidence intervals, rather than a number to display. So far the answers are
-mixed, and the mixed answers are the findings. The gender model loses about nine
-points of accuracy on a PETA subset it was never trained on. The original age
-model (colour and texture SVMs) is at chance once its classes are balanced, so
-the pipeline no longer uses it: CLIP zero-shot answers age, and gender is the
-fine-tuned ViT averaged with CLIP. Footfall counts inflate five-fold in a crowded room.
-Zone occupancy, which needs no identity at all, stays consistent with what is
-in the frame. What fixed the visible mistakes was not a bigger model but
-better votes, stricter tracking, two models averaged, and the system saying
-"not sure" when it is.
+confidence intervals, rather than a number to display. The answers are mixed,
+and the mixed answers are the findings:
 
-The system around the research still works end to end: a video goes in, and an
+- The gender model loses a few points on people it never saw, and more on
+  CCTV. The original age model (colour and texture SVMs) is at chance once its
+  classes are balanced, so the pipeline asks CLIP zero-shot for age, and gender
+  is the fine-tuned ViT averaged with CLIP.
+- On a crowded lecture room, what fixed the visible mistakes was not a bigger
+  model but better votes, stricter tracking, two models averaged, and the
+  system saying "not sure" when it is.
+- Training on simulated CCTV degradations makes the gender network more robust
+  to them, in every seed and at no cost on clean images. Fourier domain
+  adaptation onto a shop camera makes it worse.
+- Head counts inflate five-fold in a crowded room. Seat occupancy, which needs
+  no identity, stays consistent with what is in the frame.
+
+The system around the research works end to end: a video goes in, and an
 annotated MP4, an `analytics.json` and a browser **workbench** come out.
 
 ---
 
 ## Research questions
 
-| | Question | Status | Details |
-| :- | :--- | :--- | :--- |
-| **RQ1** | How large is the gap between the training data (PETA) and real CCTV, and what drives it? | First results on held-out PETA identities; MARS and store footage pending | [research-plan.md](docs/research-plan.md) §2, §8 |
-| **RQ2** | Can the gap be closed without labelling store footage (degradation augmentation, Fourier Domain Adaptation)? | Code done, needs a GPU | `src/research/rq2.py`, `research_rq2_training.ipynb` |
-| **RQ3** | Does pooling a person's frames help, and should sharp, unoccluded frames count more? | Code done, needs labelled store clips | `src/research/pooling.py`, [paper/sections/rq3.tex](paper/sections/rq3.tex) |
-| **RQ4** | Which seats and tables are taken, and which will free up next? | **Runs end to end**; first results on a lecture-room recording, occupancy labels pending | [docs/zones.md](docs/zones.md), [paper/sections/rq4.tex](paper/sections/rq4.tex) |
+The numbering follows the paper. Seat occupancy was RQ4 while the work was in
+progress, so its files are still named `rq4_*`.
 
-## Findings so far
+| | Question | Answer | Details |
+| :- | :--- | :--- | :--- |
+| **RQ1** | How large is the gap between the reported accuracy and real CCTV, and what drives it? | **Large.** Gender drops from up to 0.978 reported to 0.830 balanced accuracy on new people; the age SVMs are at chance. Blur and low resolution hurt the network most, a cut-off body least. On CCTV, when the system votes, what a track holds and what a crop shows matter as much as the classifier. | Paper §RQ1; findings 1–3, 11 |
+| **RQ2** | Can the gap be closed without labels from the target camera? | **Partly.** At inference, averaging the ViT with CLIP raises per-person gender accuracy from 0.820 to 0.874, and "not sure" keeps 82% of people at 92.7%. In training, degradation augmentation gains +0.023 on degraded images of new people and +0.016 on new cameras, in 3 of 3 seeds; Fourier domain adaptation loses on both. | Paper §RQ2; findings 8, 9, 12 |
+| **RQ3** | Which seats and tables are taken? | **Reliably, without identity.** A seat called taken is taken 96% of the time (recall 0.71), while fragmented tracks inflate head counts 5.1-fold. | Paper §RQ3; findings 5–7, 10; [docs/zones.md](docs/zones.md) |
+
+Two directions are left as future work in the paper: pooling a person's frames
+by their quality instead of a plain vote (`src/research/pooling.py`,
+`paper/sections/rq3.tex`, not part of the paper), and predicting which seat
+will free up next.
+
+## Findings
 
 Every number below is in a results file under `paper/results/`, written by a
 script in `scripts/research/`. Intervals are 95%.
@@ -41,9 +55,11 @@ script in `scripts/research/`. Intervals are 95%.
    On PETA's CUHK subset, which both released models were trained without, the
    gender ViT scores **0.892 [0.883, 0.901]** accuracy and **0.868** balanced
    accuracy (n = 4,563), against up to **97.8%** validation accuracy reported
-   from an image-level split. New people and a new subset both differ from
-   that validation set; RQ1's identity split separates the two.
-   (`rq1_gap.json`)
+   from an image-level split. Retrained with the same recipe on an identity
+   split (three seeds, the baselines of RQ2), the network scores **0.830**
+   balanced on held-out people and **0.848** on CUHK, so on PETA the gap is
+   the cost of new people, not of new cameras.
+   (`rq1_gap.json`, `rq2_adaptation.json`, `rq2_cuhk.json`)
 2. **The original age model (the SVMs) is at chance once its classes are
    balanced**, which is why the pipeline now asks CLIP instead (finding 8; the
    SVMs remain behind `--attributes vit`). Plain accuracy
@@ -96,6 +112,28 @@ script in `scripts/research/`. Intervals are 95%.
     labels on the 20 saved frames, a seat the system calls taken is taken
     **96%** of the time, but 29% of taken seat-moments read free (recall
     **0.71**), mostly students hidden in the back rows. (`rq4_zones.json`)
+11. **Blur and low resolution hurt the network most, a cut-off body least.**
+    We expected the ViT to cope with low resolution better than the SVMs but
+    worse with truncation; neither half held. Over 17 degradations (16 to 48
+    px wide, Gaussian and motion blur, JPEG, a body cut off at the bottom, a
+    side hidden), the SVMs stay between 0.23 and 0.26 balanced: at chance
+    throughout. The ViT keeps **0.841** with the lower half of the body cut
+    off (0.868 clean), but falls to **0.715** under Gaussian blur (σ = 3),
+    **0.703** under 15-pixel motion blur, **0.711** with a side half hidden
+    and **0.755** at 16 px wide. (`rq1_gap.json`)
+12. **Degradation augmentation helps; Fourier domain adaptation hurts.** Four
+    training conditions, three seeds each, scored on held-out PETA people and
+    on CUHK's new cameras, clean and averaged over the 17 degradations.
+    Differences are in balanced accuracy against the baseline, with the number
+    of seeds in which each was significant (McNemar on clean images, a paired
+    bootstrap on the degraded mean). (`rq2_adaptation.json`, `rq2_cuhk.json`)
+
+    | Condition | New people, clean | New people, degraded | New cameras, clean | New cameras, degraded |
+    | :--- | ---: | ---: | ---: | ---: |
+    | Baseline | 0.830 | 0.770 | 0.848 | 0.810 |
+    | Degradation | +0.004 (0/3) | **+0.023 (3/3)** | +0.001 (1/3) | **+0.016 (3/3)** |
+    | FDA onto the shop camera | −0.026 (3/3) | −0.026 (3/3) | −0.016 (3/3) | −0.032 (3/3) |
+    | FDA + degradation | −0.018 (3/3) | −0.004 (0/3) | −0.016 (3/3) | −0.006 (2/3) |
 
 **About the lecture-room labels.** Findings 8 to 10 use the team's own labels
 of every person and seat, made from the saved frames and crops
@@ -105,7 +143,7 @@ independent annotator and measure agreement.
 
 ---
 
-## RQ4: zone occupancy, like the restaurant demos
+## RQ3: seat occupancy, like the restaurant demos
 
 ![Zone view: seats outlined on the camera frame, free in green and taken in red with timers, a status board and the next seat to free up](docs/zones-diagram.svg)
 
@@ -136,7 +174,7 @@ See [docs/zones.md](docs/zones.md).
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                      # the whole suite (275 tests), CPU only, a few minutes
+python -m pytest -q                      # the whole suite (280 tests), CPU only, a few minutes
 
 # Process a recording (models download from the Hugging Face Hub on first use).
 # Default --attributes ensemble: gender = fine-tuned ViT averaged with CLIP
@@ -155,7 +193,16 @@ python -m src.inference.relabel --run outputs/runs/clip1 --video clip.mp4
 python scripts/research/make_peta_split.py --help
 python scripts/research/eval_frames.py --domain peta --subsets CUHK --split all --peta-root data/PETA
 
-# RQ4: zone study and detection study on a processed run (no model is re-run for zones)
+# RQ2: train one condition and seed on the identity split (GPU), score its kept
+# checkpoint on CUHK, then pool all runs with paired significance tests
+python -m src.research.rq2 train --condition degrade --seed 0 --split data/PETA/peta_split.csv \
+    --peta-root data/PETA --out outputs/rq2_runs --grad-accum 4 --keep-checkpoint
+python -m src.research.rq2 evaluate --ckpt outputs/rq2_ckpts/degrade_seed0 --condition degrade --seed 0 \
+    --images data/PETA/split_identity_all.csv --peta-root data/PETA --subsets CUHK --out outputs/rq2_cuhk
+python -m src.research.rq2 aggregate --runs outputs/rq2_runs --split data/PETA/peta_split.csv \
+    --out paper/results/rq2_adaptation.json
+
+# RQ3 (seats): zone study and detection study on a processed run (no model is re-run for zones)
 python scripts/research/zone_study.py --run outputs/runs/clip1
 python scripts/research/detector_study.py --video clip.mp4
 python scripts/render_zones.py --run outputs/runs/clip1 --video clip.mp4
@@ -170,8 +217,9 @@ python paper/figures/make_figures.py
 
 Results land in `paper/results/*.json` as `{"meta": {commit, date, models,
 ...}, "rows": [...]}`, so every number can be traced to the code that produced
-it. RQ2 and RQ3 need a GPU and labelled clips; Section 8 of
-[research-plan.md](docs/research-plan.md) says exactly what each step needs.
+it. RQ2's training needs a GPU; with `--grad-accum 4` (an effective batch of
+64) it fits a 6 GB laptop GPU. [docs/handover-rq2.md](docs/handover-rq2.md)
+has every step, including how to run it on Colab.
 
 ## The workbench
 
@@ -183,7 +231,7 @@ python scripts/generate_demo_run.py      # a synthetic run, so it opens without 
 The repository ships no footage. Process a recording you have permission to use
 (see [Data, consent and ethics](#data-consent-and-ethics)), or generate the
 synthetic run above, and it appears in the workbench's run picker. Seat and table
-occupancy is still computed (`src/inference/zones.py`, RQ4) but is not shown in
+occupancy is still computed (`src/inference/zones.py`, RQ3) but is not shown in
 the workbench.
 
 Two panels. **Insights** is for the owner: one card per claim (how busy it was,
@@ -202,8 +250,8 @@ is about. **Data** has every chart and table:
 | Log | Every tracked person, with CSV export |
 
 Two labelling pages feed the research: `label.html` (gender and age per
-person, for RQ1 to RQ3) and `zones-label.html` (taken or free per zone per
-frame, for RQ4). Each writes one file per annotator, so agreement can be
+person, for RQ1 and RQ2) and `zones-label.html` (taken or free per zone per
+frame, for RQ3). Each writes one file per annotator, so agreement can be
 measured. Everything is vendored (three.js, fonts), so the workbench runs
 offline. Light and dark themes. The full reference, including the analytics
 schema and the upload dialog, is in [docs/dashboard.md](docs/dashboard.md).
@@ -249,8 +297,8 @@ person's crops are classified through their whole stay (the gap between votes
 doubles every four votes, up to 24 votes), crops that show two people are
 skipped, and the votes are pooled by majority. Below a confidence of 0.6
 (gender) or 0.4 (age), or when the two halves of a stay disagree, the person
-is reported as "not sure" (finding 9). RQ3 tests whether quality-weighted
-pooling does better.
+is reported as "not sure" (finding 9). Whether pooling by frame quality does
+better is left to future work (`src/research/pooling.py`).
 
 Training details and hyperparameter studies:
 [docs/training.md](docs/training.md) and
@@ -284,23 +332,26 @@ hf download abhshkp/footfall-analysis-vit-stage2 --local-dir models/hf/abhshkp__
 hf download abhshkp/footfall-analysis-age-svm age_classifier_bundle.pkl   # only for --attributes vit
 ```
 
-`transformers` is pinned (finding 4). New checkpoints from RQ2 go to **new**
-Hub repos, so the released ones stay comparable.
+`transformers` is pinned (finding 4). RQ2's twelve research models replace
+none of the released ones, so results on the released models stay comparable.
 
 ---
 
 ## Data, consent and ethics
 
-- **PETA** (training, RQ1 and RQ2), **MARS** with MARS-Attribute labels (RQ1,
-  RQ3) and **RAP** (optional) are research-only datasets. They are never
+- **PETA** (training, RQ1 and RQ2), **MARS** with MARS-Attribute labels
+  (prepared for the frame-pooling study, future work) and **RAP** (optional)
+  are research-only datasets. They are never
   committed or redistributed. Sources, licences and label mappings are in
   [docs/research-data.md](docs/research-data.md).
 - **Store and classroom footage** is used only with written permission
   ([letter](docs/research-permission.md)). It is recorded in the table in
   `research-data.md`, and `scripts/research/check_data.py` refuses a test clip
-  without a permission row. The lecture-room recording behind RQ4's first
-  results **does not have its permission row filled in yet**. No number from it
-  goes into a submission until it does.
+  without a permission row. The shop recordings come from the shop's own
+  camera, used with the owner's permission. The lecture-room recording comes
+  from the college's camera, used with the college's permission; its row in
+  `research-data.md` still needs the signatory, the date and where the signed
+  copy is kept.
 - Footage, frames, crops, renders and labels stay out of git (`outputs/`,
   `data/`, `footage/`, `*.avi`, `*.mp4`).
 - Gender is predicted as PETA's binary label, which is a dataset limitation,
@@ -321,13 +372,13 @@ Hub repos, so the released ones stay comparable.
 │   │   ├── proof.py        # the evidence behind each claim: frames, boxes, crops
 │   │   ├── analytics.py    # tracks -> the analytics document
 │   │   ├── trends.py       # findings with intervals; daily/weekly/monthly comparisons
-│   │   └── zones.py        # RQ4: zones, anchors, hysteresis, smoothing, survival, automatic seats
+│   │   └── zones.py        # RQ3: zones, anchors, hysteresis, smoothing, survival, automatic seats
 │   ├── research/           # experiments: degrade, spectrum, stats, pooling, quality, attention,
 │   │                       #   peta, mars, rq2, zone_eval
 │   └── training/           # datasets, model, trainer, transforms (incl. FDA)
 ├── scripts/
 │   ├── research/           # one script per experiment, each writing paper/results/*.json
-│   ├── render_zones.py     # RQ4 video with the zone overlay and status panel
+│   ├── render_zones.py     # RQ3 video with the zone overlay and status panel
 │   ├── process_folder.py   # many recordings in one command
 │   ├── generate_demo_run.py
 │   └── benchmark_stages.py
@@ -340,17 +391,19 @@ Hub repos, so the released ones stay comparable.
 
 ## Paper
 
-[paper/](paper/README.md) holds the IEEE-format paper (`ifas.tex`), the
-research sections written so far (`sections/`, built on their own by
-`draft_personA.tex` and `draft_rq4.tex`), the results files and the script that
-draws every figure. In the text, each result is a macro filled in from the
-results files, so no number is typed by hand.
+[paper/](paper/README.md) holds the paper, **From Benchmark to CCTV: Measuring
+and Closing the Gap in Footfall Attribute Recognition**: the IEEE-format source
+(`ifas.tex` and `sections/`), the built PDF ([paper/ifas.pdf](paper/ifas.pdf),
+15 pages with the appendix), the results files and the script that draws every
+figure. In the text, each result is a macro that
+`paper/figures/make_figures.py` fills in from the results files, so no number
+is typed by hand.
 
 ```bibtex
 @misc{ifas2026,
-  title  = {{IFAS}: Intelligent Footfall Analysis System for Retail Environments},
-  author = {{IFAS team}},
+  title  = {From Benchmark to {CCTV}: Measuring and Closing the Gap in Footfall Attribute Recognition},
+  author = {Pandey, Abhishek and Mote, Devendra and Popawala, Rishi and Dave, Yash},
   year   = {2026},
-  note   = {Research code and workbench}
+  note   = {Research code, results and workbench}
 }
 ```
