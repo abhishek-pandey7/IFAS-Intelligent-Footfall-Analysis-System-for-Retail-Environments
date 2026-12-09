@@ -394,7 +394,7 @@ none of the released ones, so results on the released models stay comparable.
 [paper/](paper/README.md) holds the paper, **From Benchmark to CCTV: Measuring
 and Closing the Gap in Footfall Attribute Recognition**: the IEEE-format source
 (`ifas.tex` and `sections/`), the built PDF ([paper/ifas.pdf](paper/ifas.pdf),
-15 pages with the appendix), the results files and the script that draws every
+14 pages with the appendix), the results files and the script that draws every
 figure. In the text, each result is a macro that
 `paper/figures/make_figures.py` fills in from the results files, so no number
 is typed by hand.
@@ -402,7 +402,7 @@ is typed by hand.
 ```bibtex
 @misc{ifas2026,
   title  = {From Benchmark to {CCTV}: Measuring and Closing the Gap in Footfall Attribute Recognition},
-  author = {Pandey, Abhishek and Mote, Devendra and Popawala, Rishi and Dave, Yash},
+  author = {Popawala, Rishi and Pandey, Abhishek and Mote, Devendra and Dave, Yash and Katre, Neha and Patil, Sharvari},
   year   = {2026},
   note   = {Research code, results and workbench}
 }

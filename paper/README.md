@@ -122,9 +122,11 @@ Each of these needs a decision from the authors.
    projection of the class token, which may be why the probe alone stops near
    0.79. The paper now says this in Appendix B-B. Moving the pooler into the
    head, or reading the class token directly, is worth a test.
-9. **Authors.** The author block follows Draft 4: four authors, one affiliation,
-   the project guide on its own line and no email addresses. Adjust it to the
-   venue's rules.
+9. **Authors.** Six authors in the order the team chose (2026-12-09): Rishi
+   Popawala, Abhishek Pandey, Devendra Mote, Yash Dave, Neha Katre and Sharvari
+   Patil, with one shared affiliation, no titles and no email addresses, as
+   IEEE author blocks are usually written. The guide is now a co-author, so the
+   acknowledgment was removed. Adjust it to the venue's rules.
 10. **The field check.** Appendix C-B and its two tables come from one 15 second
     clip downloaded from the web (`vidssave.com 4MP PTZ Camera...720p.mp4`). The
     count of five people and where each one is were judged by eye from enlarged
